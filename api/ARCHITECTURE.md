@@ -1,10 +1,93 @@
-# api architecture
+# Architecture (api)
 
-NestJS backend for Fair Quote Comparison. This file explains _why_ the layout is what it is. The `CLAUDE.md` and `AGENTS.md` files hold the rules an AI assistant follows.
+NestJS backend for Fair Quote Comparison. This file explains _why_ the layout is what it is. Read [AGENTS.md](./AGENTS.md) and the `CLAUDE.md` files for the rules an AI assistant follows.
 
 ## Status
 
 The project is new: the folders below exist, but they hold only rules (`CLAUDE.md`) and `.gitkeep` files. No domain code, Prisma schema or Clerk wiring yet. `web/` and `api/` are sibling folders with separate git repos (no `apps/` or `packages/` folder, no monorepo tooling). `api/CLAUDE.md` imports `AGENTS.md`. Each parent folder and each domain module has its own `CLAUDE.md`; the four `core/` subfolders are covered by `core/CLAUDE.md`. Files marked _planned_ are created when their first feature lands.
+
+## Layers and dependency direction
+
+| Layer        | May import                                                             | Must not import                              |
+| ------------ | ---------------------------------------------------------------------- | -------------------------------------------- |
+| `controller` | its own service, `dto/`, `core/auth` decorators                        | repositories, `PrismaService`, `quote-core`  |
+| `service`    | its own repository, other modules' **exported services**, `quote-core` | other modules' repositories, `PrismaService` |
+| `repository` | `core/prisma`, Prisma types                                            | services, controllers, HTTP exceptions       |
+| `core/`      | `@nestjs/*`, `@clerk/backend`, Prisma                                  | anything in `modules/`                       |
+| `quote-core` | nothing                                                                | NestJS, Prisma, clock, env                   |
+
+No module cycles. If two modules need each other, the shared part moves down into one of them or into `quote-core`. `forwardRef` is not allowed.
+
+## Dependency map
+
+Arrows read "imports".
+
+```mermaid
+flowchart TD
+    ctrl["controller"] --> svc["service"]
+    ctrl --> dto["dto/"]
+    ctrl --> authdec["core/auth decorators"]
+    svc --> repo["repository"]
+    svc --> other["other module's exported service"]
+    svc --> qc["quote-core (pure)"]
+    svc --> dto
+    repo --> prisma["core/prisma (PrismaService)"]
+    authdec --> core["core/ (config, prisma, auth, http)"]
+    prisma --> core
+    core -. "never imports" .-> modules["modules/"]
+    privacy["privacy module"] --> other
+```
+
+## Request flow
+
+```text
+HTTP -> ClerkAuthGuard -> RolesGuard -> StandardSchemaValidationPipe -> Controller
+     -> Service (ownership, quote-core, transaction) -> Repository (Prisma, explicit select)
+     -> Mapper -> response DTO
+```
+
+```mermaid
+sequenceDiagram
+    participant W as web (lib/api)
+    participant G as ClerkAuthGuard + RolesGuard
+    participant V as StandardSchemaValidationPipe
+    participant C as Controller
+    participant S as Service
+    participant Q as quote-core
+    participant R as Repository
+    participant D as Neon (Prisma)
+
+    W->>G: HTTP + Clerk token
+    G-->>W: 401 no token / 403 wrong role
+    G->>V: pass
+    V-->>W: 400 invalid input
+    V->>C: typed input
+    C->>S: use case call
+    S->>R: load rows (ownership check)
+    R->>D: query, explicit select
+    D-->>R: rows
+    R-->>S: rows
+    S->>Q: validate and total
+    Q-->>S: result
+    S-->>C: result (404 if not owner)
+    C-->>W: response DTO
+```
+
+## Where to start
+
+Build from the leaves up, so each layer has what it imports. Steps marked "confirm" need user approval first.
+
+1. Spike: run the checks in "Things to verify early" below (runtime, validation library, Clerk, Prisma + Neon).
+2. `quote-core`: pure validation and totals, with unit tests. Decide its location first (open decision under Layout).
+3. `core/config`: env schema, validated at boot.
+4. `prisma/schema.prisma` and `core/prisma`: the single `PrismaService`. First migration needs confirm.
+5. `core/auth` and `core/http`: Clerk guard, `RolesGuard`, decorators, exception filter. Auth needs confirm.
+6. `main.ts` and `app.module.ts`: global guards, pipe and filter. Add the 401/403 e2e test here.
+7. `modules/users`: Clerk id to role. The auth guard depends on it.
+8. Domain modules in dependency order: `contractors`, `templates`, `requests`, `quotes`. Each follows the module shape under Layout, with a service spec and an RBAC deny-matrix e2e case.
+9. `contacts`, then `privacy` last, because `privacy` calls every other module's `deleteForUser`.
+
+The first `web/` slice (signed-in quote list) needs the `quotes` list endpoint from step 8.
 
 ## Layout (target)
 
@@ -35,12 +118,6 @@ test/                         # CLAUDE.md; e2e (*.e2e-spec.ts): real HTTP + real
 
 Open decision: `quote-core` must also be usable by `web/` for previews. Either keep it in `api/src/quote-core/` and copy or publish it later, or create a shared package outside both apps. Decide before writing it. The rule that it imports nothing from NestJS, Prisma, clock or env holds either way.
 
-## Conventions
-
-- ESM only (`"type": "module"`, `nodenext`): relative imports end in `.js`, no `__dirname` (use `import.meta.dirname`).
-- Tests use Vitest, so mocks are `vi.fn()`, never `jest.fn()`. Unit tests (`*.spec.ts`) sit beside the code, e2e tests (`*.e2e-spec.ts`) live in `test/`.
-- Package manager is bun; the runtime is whatever the first spike confirms (see below).
-
 Each domain module has the same shape:
 
 ```folder
@@ -54,25 +131,58 @@ quotes/
   quotes.service.spec.ts      # unit tests with a fake repository
 ```
 
-## Request flow
+## Authorization and validation
 
-```text
-HTTP -> ClerkAuthGuard -> RolesGuard -> StandardSchemaValidationPipe -> Controller
-     -> Service (ownership, quote-core, transaction) -> Repository (Prisma, explicit select)
-     -> Mapper -> response DTO
-```
+- Deny by default: `ClerkAuthGuard` and `RolesGuard` are global. A route is public only with an explicit `@Public()`.
+- `ClerkAuthGuard` runs before `RolesGuard`: no token gives 401, wrong role gives 403.
+- Guards check role only. Row ownership ("may this user touch this row?") is checked in the service. For rows the caller does not own, return 404, not 403.
+- The guard needs a User lookup, so `core/auth` owns one small `auth.repository.ts` for that read only. `modules/users` owns all User writes.
+- Check first-party `@nestjs/authentication` and `@nestjs/authorization` before hand-rolling auth.
+- Validate requests with Standard Schema via `StandardSchemaValidationPipe` and `@Body({ schema })`.
 
-## Dependency rules
+## Data access
 
-| Layer        | May import                                                             | Must not import                              |
-| ------------ | ---------------------------------------------------------------------- | -------------------------------------------- |
-| `controller` | its own service, `dto/`, `core/auth` decorators                        | repositories, `PrismaService`, `quote-core`  |
-| `service`    | its own repository, other modules' **exported services**, `quote-core` | other modules' repositories, `PrismaService` |
-| `repository` | `core/prisma`, Prisma types                                            | services, controllers, HTTP exceptions       |
-| `core/`      | `@nestjs/*`, `@clerk/backend`, Prisma                                  | anything in `modules/`                       |
-| `quote-core` | nothing                                                                | NestJS, Prisma, clock, env                   |
+- Only `PrismaService` in `core/prisma/` creates a client. Only module repositories use it.
+- Repositories use an explicit `select`. They decide which columns leave the database.
+- Contact details live in their own table. Only `contacts.repository.ts` reads it.
+- Totals are computed from lines on read. Never store them.
+- `quote-core` is pure: time and ids come in as arguments. Services call it and never re-add amounts. The server total always wins over any web preview.
 
-No module cycles. If two modules need each other, the shared part moves down into one of them or into `quote-core`. `forwardRef` is not allowed.
+## Naming and style
+
+- ESM only (`"type": "module"`, `nodenext`): relative imports end in `.js`, no `__dirname` (use `import.meta.dirname`).
+- Tests use Vitest, so mocks are `vi.fn()`, never `jest.fn()`. Unit tests (`*.spec.ts`) sit beside the code, e2e tests (`*.e2e-spec.ts`) live in `test/`.
+- Package manager is bun; the runtime is whatever the first spike confirms (see below).
+
+## Sensitive: pause and confirm before editing
+
+Any schema migration in `prisma/`, anything in `core/auth/`, the `contacts` unmask rule, and the `privacy` deletion logic. A mistake here exposes personal data, opens a route or deletes data irreversibly.
+
+## Privacy
+
+- Never log tokens, Clerk keys or contact details. Never put contact details in error messages, fixtures or test snapshots. Deletion logs only ids and outcomes.
+- Never read, print or commit connection strings or `.env` values.
+- Seeds, fixtures and tests use fake data only. Tests never point at a production database.
+- Default contact responses are masked. Only the one unmask function returns unmasked data.
+
+## Do not
+
+- Do not let a controller import repositories, `PrismaService` or `quote-core`.
+- Do not let a service import another module's repository or `PrismaService`.
+- Do not let a repository import services, controllers or HTTP exceptions.
+- Do not import `modules/` from `core/`.
+- Do not add module cycles or `forwardRef`.
+- Do not create a second Prisma client.
+- Do not add `shared/`, `utils/`, `interfaces/` or `entities/` folders until two modules need the same thing.
+- Do not store quote totals.
+- Do not add a dependency (for example Zod) without approval.
+
+## Known gaps
+
+- No domain code, Prisma schema or Clerk wiring yet.
+- The `quote-core` location (api or shared package) is undecided.
+- The validation library (Zod or similar) is not installed.
+- The runtime (Bun or Node) is unconfirmed. See "Things to verify early".
 
 ## Why each choice
 
