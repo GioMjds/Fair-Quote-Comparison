@@ -1,0 +1,140 @@
+// use prisma-8
+
+enum Role {
+  @@type("pg/text@1")
+  Homeowner  = "homeowner"
+  Contractor = "contractor"
+  Admin      = "admin"
+}
+
+enum LineInputType {
+  @@type("pg/text@1")
+  Money    = "money"
+  Quantity = "quantity"
+  Date     = "date"
+}
+
+enum RequestStatus {
+  @@type("pg/text@1")
+  Open      = "open"
+  Closed    = "closed"
+  Cancelled = "cancelled"
+}
+
+enum QuoteStatus {
+  @@type("pg/text@1")
+  Submitted = "submitted"
+  Accepted  = "accepted"
+  Rejected  = "rejected"
+  Expired   = "expired"
+}
+
+enum VerificationStatus {
+  @@type("pg/text@1")
+  Pending  = "pending"
+  Verified = "verified"
+  Rejected = "rejected"
+}
+
+model User {
+  id        Uuid     @id @onCreate(uuid())
+  email     String   @unique
+  phone     String?
+  role      Role
+  createdAt DateTime @default(now())
+
+  contractor Contractor?
+  requests   Request[]
+
+  @@map("users")
+}
+
+model Contractor {
+  id                 Uuid               @id @onCreate(uuid())
+  userId             Uuid               @unique
+  displayName        String
+  verificationStatus VerificationStatus @default(Pending)
+  createdAt          DateTime           @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quotes Quote[]
+
+  @@map("contractors")
+}
+
+model ScopeTemplate {
+  id        Uuid     @id @onCreate(uuid())
+  category  String
+  version   Int
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  lines    TemplateLine[]
+  requests Request[]
+
+  @@unique([category, version])
+  @@map("scope_templates")
+}
+
+model TemplateLine {
+  id         Uuid          @id @onCreate(uuid())
+  templateId Uuid
+  key        String
+  label      String
+  inputType  LineInputType
+  position   Int
+
+  template   ScopeTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  quoteLines QuoteLine[]
+
+  @@unique([templateId, key])
+  @@unique([templateId, position])
+  @@map("template_lines")
+}
+
+model Request {
+  id          Uuid          @id @onCreate(uuid())
+  homeownerId Uuid
+  templateId  Uuid
+  attributes  Json
+  areaCode    String
+  status      RequestStatus @default(Open)
+  createdAt   DateTime      @default(now())
+
+  homeowner User          @relation(fields: [homeownerId], references: [id], onDelete: Cascade)
+  template  ScopeTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  quotes    Quote[]
+
+  @@index([status, areaCode])
+  @@map("requests")
+}
+
+model Quote {
+  id           Uuid        @id @onCreate(uuid())
+  requestId    Uuid
+  contractorId Uuid
+  status       QuoteStatus @default(Submitted)
+  createdAt    DateTime    @default(now())
+
+  request    Request     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  contractor Contractor  @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  lines      QuoteLine[]
+
+  @@unique([requestId, contractorId])
+  @@map("quotes")
+}
+
+model QuoteLine {
+  id             Uuid      @id @onCreate(uuid())
+  quoteId        Uuid
+  templateLineId Uuid
+  amountCentavos Int?
+  quantity       Int?
+  dateValue      DateTime?
+
+  quote        Quote        @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  templateLine TemplateLine @relation(fields: [templateLineId], references: [id], onDelete: Restrict)
+
+  @@unique([quoteId, templateLineId])
+  @@map("quote_lines")
+}
