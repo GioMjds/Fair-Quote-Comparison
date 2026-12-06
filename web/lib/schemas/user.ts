@@ -5,11 +5,12 @@ export const selfRoleSchema = z.enum(["homeowner", "contractor"]);
 
 export const roleSchema = z.enum(["homeowner", "contractor", "admin"]);
 
-// The API currently returns id and role; email is optional until it does.
+// A null role means the user has not finished onboarding.
 export const meSchema = z.object({
   id: z.string(),
-  role: roleSchema,
-  email: z.string().optional(),
+  role: roleSchema.nullable(),
 });
 
+export type Role = z.infer<typeof roleSchema>;
+export type SelfRole = z.infer<typeof selfRoleSchema>;
 export type Me = z.infer<typeof meSchema>;

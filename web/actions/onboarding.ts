@@ -1,13 +1,16 @@
 "use server";
 
-import { auth, clerkClient } from "@clerk/nextjs/server";
+import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
+import { setMyRole } from "@/lib/api/me";
 import { logger } from "@/lib/logger";
+import { homeFor } from "@/lib/roles";
 import { selfRoleSchema } from "@/lib/schemas/user";
+import { m } from "@/messages/en";
 
 export type OnboardingState = { error: string } | null;
 
-// Sets the first role only; admin and changes to an existing role are refused.
+// Sets the first role only; the API refuses admin and changes to an existing role.
 export async function setRole(
   _prev: OnboardingState,
   formData: FormData,
@@ -15,25 +18,22 @@ export async function setRole(
   const { userId } = await auth();
   if (!userId) {
     logger.warn("onboarding.refused", { reason: "signed_out" });
-    return { error: "You are signed out. Sign in and try again." };
+    return { error: m.onboarding.errors.signedOut };
   }
 
   const parsed = selfRoleSchema.safeParse(formData.get("role"));
   if (!parsed.success) {
     logger.warn("onboarding.refused", { reason: "invalid_role", userId });
-    return { error: "Choose homeowner or contractor." };
+    return { error: m.onboarding.errors.invalid };
   }
 
-  const client = await clerkClient();
-  const user = await client.users.getUser(userId);
-  if (user.publicMetadata.role) {
-    logger.warn("onboarding.refused", { reason: "role_already_set", userId });
-    return { error: "Your role is already set." };
+  const result = await setMyRole(parsed.data);
+  if (!result.ok) {
+    logger.warn("onboarding.refused", { reason: `status_${result.status}`, userId });
+    if (result.status === 409) return { error: m.onboarding.errors.alreadySet };
+    if (result.status === 401) return { error: m.onboarding.errors.signedOut };
+    return { error: m.onboarding.errors.failed };
   }
-
-  await client.users.updateUserMetadata(userId, {
-    publicMetadata: { role: parsed.data },
-  });
   logger.info("onboarding.role_set", { role: parsed.data, userId });
-  redirect("/dashboard");
+  redirect(homeFor(result.data.role));
 }

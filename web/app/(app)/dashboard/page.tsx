@@ -1,19 +1,20 @@
 import { Suspense } from "react";
-import { AccountSummary } from "@/components/account/AccountSummary";
+import { redirect } from "next/navigation";
+import { Loading } from "@/components/shell/StatusMessage";
+import { homeFor } from "@/lib/roles";
+import { getCurrentMe } from "@/lib/session";
+
+// Sends each user to their role's home page; Clerk redirects here after sign-in.
+async function RoleRedirect() {
+  const me = await getCurrentMe();
+  redirect(homeFor(me.role));
+  return null;
+}
 
 export default function DashboardPage() {
   return (
-    <main className="mx-auto w-full max-w-2xl flex-1 px-6 py-12">
-      <h1 className="text-2xl font-semibold">Your account</h1>
-      <Suspense
-        fallback={
-          <p className="mt-6 text-muted-foreground" role="status">
-            Loading your account...
-          </p>
-        }
-      >
-        <AccountSummary />
-      </Suspense>
-    </main>
+    <Suspense fallback={<Loading />}>
+      <RoleRedirect />
+    </Suspense>
   );
 }

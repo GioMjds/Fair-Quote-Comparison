@@ -3,11 +3,12 @@
 import { useAuth } from "@clerk/nextjs";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { m } from "@/messages/en";
 
 const LABELS = {
   idle: "",
-  copied: "Copied. The token expires in about a minute.",
-  failed: "Could not copy the token.",
+  copied: m.account.tokenCopied,
+  failed: m.account.tokenFailed,
 } as const;
 
 // Dev-only helper for curl tests; the token goes to the clipboard and nowhere else.
@@ -27,7 +28,7 @@ export function CopyTokenButton() {
   return (
     <div className="flex items-center gap-3">
       <Button variant="outline" size="sm" onClick={copy}>
-        Copy session token
+        {m.account.copyToken}
       </Button>
       <span role="status" className="text-sm text-muted-foreground">
         {LABELS[status]}
