@@ -5,7 +5,7 @@ import { definePrismaConfig } from 'prisma/config';
 export default definePrismaConfig({
   orm: ormConfig({
     contract: {
-      path: "./prisma/contract.ts",
+      path: './prisma/contract.prisma',
       requiredCapabilities: [...postgres18, ...postgresDriver],
     },
     db: {
