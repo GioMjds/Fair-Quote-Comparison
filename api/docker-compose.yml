@@ -1,0 +1,41 @@
+# Dev (hot reload):  docker compose up --build
+# Prod image:        docker compose --profile prod up --build api-prod
+# Local Postgres:    docker compose --profile local-db up   (then point DATABASE_URL at it)
+# DATABASE_URL defaults to Neon via .env; no DB container is needed for that.
+services:
+  api:
+    build:
+      context: .
+      target: dev
+    env_file: .env
+    ports:
+      - '${PORT:-3000}:3000'
+    volumes:
+      - .:/app
+      - /app/node_modules
+    command: bun run start:dev
+
+  api-prod:
+    profiles: [prod]
+    build:
+      context: .
+      target: prod
+    env_file: .env
+    ports:
+      - '${PORT:-3000}:3000'
+    restart: unless-stopped
+
+  postgres:
+    profiles: [local-db]
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fairquote
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql
+
+volumes:
+  pgdata:

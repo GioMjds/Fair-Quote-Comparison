@@ -1,0 +1,16 @@
+node_modules
+dist
+.git
+.env
+.env.*
+!.env.example
+.agents
+.claude
+.cursor
+.devin
+.serena
+test
+*.tsbuildinfo
+*.md
+docker-compose.yml
+Dockerfile
