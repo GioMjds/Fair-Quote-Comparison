@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -22,6 +23,8 @@ import { createClerkClient, verifyToken } from '@clerk/backend';
 
 @Injectable()
 export class ClerkAuthGuard implements CanActivate {
+  private readonly logger = new Logger(ClerkAuthGuard.name);
+
   constructor(
     private readonly reflector: Reflector,
     private readonly authRepo: AuthRepository,
@@ -38,7 +41,10 @@ export class ClerkAuthGuard implements CanActivate {
 
     const req = ctx.switchToHttp().getRequest();
     const header: string | undefined = req.headers['authorization'];
-    if (!header?.startsWith('Bearer ')) throw new UnauthorizedException();
+    if (!header?.startsWith('Bearer ')) {
+      this.logger.warn('Rejected: missing bearer token');
+      throw new UnauthorizedException();
+    }
     const token = header.slice(7);
 
     let clerkId: string;
@@ -48,7 +54,10 @@ export class ClerkAuthGuard implements CanActivate {
         authorizedParties: this.config.get('CLERK_AUTHORIZED_PARTIES'),
       });
       clerkId = payload.sub;
-    } catch {
+    } catch (error) {
+      // Only the Clerk reason code is logged, never the token or its claims.
+      const reason = (error as { reason?: string }).reason ?? 'unknown';
+      this.logger.warn(`Rejected: token verification failed (${reason})`);
       throw new UnauthorizedException();
     }
 
@@ -59,6 +68,9 @@ export class ClerkAuthGuard implements CanActivate {
     }
 
     req.user = await this.provisionFromClerk(clerkId);
+    this.logger.log(
+      `Provisioned user ${req.user.id} with role ${req.user.role}`,
+    );
     return true;
   }
 
@@ -73,8 +85,12 @@ export class ClerkAuthGuard implements CanActivate {
     )?.emailAddress;
     const role = cu.publicMetadata['role'] as Role | undefined;
 
-    if (!email || !role || !ROLES_LIST.includes(role))
+    if (!email || !role || !ROLES_LIST.includes(role)) {
+      this.logger.warn(
+        `Rejected: cannot provision (email present: ${!!email}, valid role: ${!!role && ROLES_LIST.includes(role)})`,
+      );
       throw new ForbiddenException();
+    }
     return this.provisioner.provision({ clerkId, email, role });
   }
 }

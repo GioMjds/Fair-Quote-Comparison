@@ -1,6 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
-import { StandardSchemaValidationPipe, VersioningType } from '@nestjs/common';
+import {
+  Logger,
+  StandardSchemaValidationPipe,
+  VersioningType,
+} from '@nestjs/common';
 import helmet from 'helmet';
 
 async function bootstrap() {
@@ -24,6 +28,11 @@ async function bootstrap() {
   }); 
 
   app.use(helmet());
-  await app.listen(process.env.PORT ?? 4000);
+  const port = process.env.PORT ?? 4000;
+  await app.listen(port);
+  const logger = new Logger('Bootstrap');
+  logger.log(`Listening on port ${port}`);
+  logger.log(`CORS origins: ${process.env.CORS_ORIGIN ?? 'http://localhost:3000'}`);
+  logger.log(`Authorized parties: ${process.env.CLERK_AUTHORIZED_PARTIES}`);
 }
 await bootstrap();
