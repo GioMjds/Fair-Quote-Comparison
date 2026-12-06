@@ -14,7 +14,7 @@ FROM oven/bun:1 AS dev
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-EXPOSE 3000
+EXPOSE 4000
 CMD ["bun", "run", "start:dev"]
 
 FROM deps AS build
@@ -22,12 +22,12 @@ COPY . .
 RUN bun run build
 
 # Runtime is Node: start:prod runs `node dist/src/main`.
-FROM node:24-alpine AS prod
+FROM node:26.14.0-alpine AS prod
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 USER node
-EXPOSE 3000
+EXPOSE 4000
 CMD ["node", "dist/src/main"]

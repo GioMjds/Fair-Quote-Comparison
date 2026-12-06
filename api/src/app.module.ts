@@ -6,6 +6,7 @@ import { LoggerMiddleware } from './core/middleware/logger.middleware.js';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthModule } from './core/auth/auth.module.js';
+import { HealthModule } from './health/health.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 
 @Module({
@@ -20,6 +21,7 @@ import { UsersModule } from './modules/users/users.module.js';
     PrismaModule,
     AuthModule,
     UsersModule,
+    HealthModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard }
