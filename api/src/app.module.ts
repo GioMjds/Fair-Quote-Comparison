@@ -2,11 +2,23 @@ import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './core/config/env.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
+import { LoggerMiddleware } from './core/middleware/logger.middleware.js';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { APP_GUARD } from '@nestjs/core';
 
 @Module({
   imports: [
+    ThrottlerModule.forRoot([
+      {
+        ttl: 60_000,
+        limit: 60,
+      }
+    ]),
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     PrismaModule,
+  ],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard }
   ],
 })
 export class AppModule implements NestModule {
