@@ -38,6 +38,7 @@ enum VerificationStatus {
 
 model User {
   id        Uuid     @id @onCreate(uuid())
+  clerkId   String   @unique
   email     String   @unique
   phone     String?
   role      Role
